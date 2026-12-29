@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Midnight Rider — City Bike Prototype</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#05070b;font-family:Arial,sans-serif}
+#game{width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff}
+#top{display:flex;justify-content:space-between;padding:14px;font-weight:bold;text-shadow:0 2px 4px #000}
+.pill{background:#0008;border:1px solid #fff3;border-radius:12px;padding:8px 12px}
+#speed{font-size:24px}.small{font-size:12px;opacity:.8}
+#garage{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#071018ee;border:1px solid #fff4;border-radius:18px;padding:22px;color:white;width:min(420px,86vw);display:none;z-index:5}
+#garage h2{margin-top:0}.vehicle{display:flex;justify-content:space-between;padding:12px;margin:8px 0;background:#ffffff10;border-radius:12px}
+button{border:0;border-radius:10px;padding:10px 14px;background:#fff;color:#111;font-weight:bold}
+#help{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#0009;padding:8px 12px;border-radius:10px;font-size:12px;color:#fff}
+#touch{position:fixed;bottom:20px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
+.pad{display:flex;gap:8px}.touchbtn{pointer-events:auto;width:58px;height:58px;border-radius:50%;background:#ffffff22;border:1px solid #fff5;color:white;font-size:22px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="top">
+  <div class="pill">COINS: <span id="coins">0</span></div>
+  <div class="pill" id="speed">0 km/h</div>
+  <div class="pill"><span id="time">DAY</span><br><span class="small">N = day/night</span></div>
+ </div>
+</div>
+<div id="garage">
+ <h2>🏁 Garage</h2>
+ <div class="vehicle"><span>🏍️ Street Bike</span><b>200+ km/h</b></div>
+ <div class="vehicle"><span>🚗 City Car</span><b>Locked prototype</b></div>
+ <button onclick="closeGarage()">Close</button>
+</div>
+<div id="help">W/↑ accelerate · S/↓ brake · A/D steer · N day/night · G garage · R reset</div>
+<div id="touch">
+ <div class="pad"><button class="touchbtn" data-k="a">◀</button><button class="touchbtn" data-k="d">▶</button></div>
+ <div class="pad"><button class="touchbtn" data-k="s">▼</button><button class="touchbtn" data-k="w">▲</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+const canvas=document.getElementById('game');
+const scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x8ea5bb,.012);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,900);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const hemi=new THREE.HemisphereLight(0xbfdcff,0x27301e,1.25); scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,2.1); sun.position.set(80,130,60); sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024); sun.shadow.camera.left=-150;sun.shadow.camera.right=150;sun.shadow.camera.top=150;sun.shadow.camera.bottom=-150; scene.add(sun);
+
+const roadW=18, block=70, city=12, groundY=-.15;
+const mat=(c,rough=.8,metal=0)=>new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:metal});
+const roadMat=mat(0x24282d), sideMat=mat(0x33383d), lineMat=mat(0xe8e5c8,.6);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),mat(0x253225)); ground.rotation.x=-Math.PI/2; ground.receiveShadow=true;scene.add(ground);
+
+// Long roads and blocks
+for(let i=-city;i<=city;i++){
+  let z=i*block;
+  let r=new THREE.Mesh(new THREE.BoxGeometry(roadW,.08,block),roadMat); r.position.set(0,0,z); r.receiveShadow=true;scene.add(r);
+  let l=new THREE.Mesh(new THREE.BoxGeometry(block,.08,roadW),roadMat); l.position.set(z,0,0);l.receiveShadow=true;scene.add(l);
+}
+for(let i=-city;i<city;i++)for(let j=-city;j<city;j++){
+ if(Math.random()<.12)continue;
+ const x=(i+.5)*block,z=(j+.5)*block;
+ const h=10+Math.random()*42,w=22+Math.random()*30,d=22+Math.random()*30;
+ const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(new THREE.Color().setHSL(.58+Math.random()*.08,.12,.18+Math.random()*.18)));
+ b.position.set(x,h/2,z);b.castShadow=true;b.receiveShadow=true;scene.add(b);
+ // roof lights
+ if(Math.random()<.3){const glow=mat(0xffc65c,.25,0);const q=new THREE.Mesh(new THREE.BoxGeometry(w*.5,.3,d*.5),glow);q.position.set(x,h+.18,z);scene.add(q)}
+}
+
+// lane markings
+for(let i=-city;i<=city;i++){
+ for(let k=-city*block;k<city*block;k+=14){
+  const z=i*block+k;
+  const q=new THREE.Mesh(new THREE.BoxGeometry(.25,.03,5),lineMat);q.position.set(0,.07,z);scene.add(q);
+  const q2=new THREE.Mesh(new THREE.BoxGeometry(5,.03,.25),lineMat);q2.position.set(z,.07,0);scene.add(q2);
+ }
+}
+
+// player bike: stylized low-poly but shaded/reflective
+const bike=new THREE.Group(); scene.add(bike);
+const body=new THREE.Mesh(new THREE.BoxGeometry(1.5,.55,3.2),mat(0x12151a,.28,.55));body.position.y=.85;body.castShadow=true;bike.add(body);
+const tank=new THREE.Mesh(new THREE.SphereGeometry(.72,20,12),mat(0xb40018,.3,.5));tank.scale.set(.9,.55,1.15);tank.position.set(0,1.15,-.25);tank.castShadow=true;bike.add(tank);
+const seat=new THREE.Mesh(new THREE.BoxGeometry(1.15,.25,1.3),mat(0x090909,.6));seat.position.set(0,1.12,1.0);bike.add(seat);
+for(const x of [-.62,.62]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.46,.46,.18,24),mat(0x080808,.8));wheel.rotation.z=Math.PI/2;wheel.position.set(x,.48,-1.05);wheel.castShadow=true;bike.add(wheel)}
+for(const x of [-.62,.62]){const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.46,.46,.18,24),mat(0x080808,.8));wheel.rotation.z=Math.PI/2;wheel.position.set(x,.48,1.05);wheel.castShadow=true;bike.add(wheel)}
+const rider=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.95,6,12),mat(0x202b38,.55));rider.position.set(0,1.75,.35);rider.castShadow=true;bike.add(rider);
+const helmet=new THREE.Mesh(new THREE.SphereGeometry(.38,16,12),mat(0x111318,.25,.4));helmet.position.set(0,2.45,.25);helmet.castShadow=true;bike.add(helmet);
+bike.position.set(0,.05,0);
+
+function car(x,z,color=0xeeeeee,dir=1){
+ const g=new THREE.Group();
+ const base=new THREE.Mesh(new THREE.BoxGeometry(2.2,.65,4.3),mat(color,.35,.35));base.position.y=.55;base.castShadow=true;g.add(base);
+ const top=new THREE.Mesh(new THREE.BoxGeometry(1.85,.65,2.1),mat(0x1d2730,.2,.1));top.position.y=1.05;top.castShadow=true;g.add(top);
+ g.position.set(x,.02,z);g.userData={dir,speed:18+Math.random()*18};scene.add(g);return g;
+}
+const traffic=[];
+for(let i=0;i<22;i++){
+ const lane=(Math.random()<.5?-1:1)*4.2;
+ const z=(Math.random()*city*2-city)*block;
+ traffic.push(car(lane,z,[0xdddddd,0x193b65,0x6e1717,0x242424,0xd4a52c][i%5],lane>0?1:-1));
+}
+const coins=[];
+const coinMat=new THREE.MeshStandardMaterial({color:0xffd21f,metalness:.8,roughness:.18,emissive:0x5a3b00});
+for(let i=0;i<45;i++){
+ const c=new THREE.Mesh(new THREE.TorusGeometry(.55,.13,10,20),coinMat);
+ const axis=Math.random()<.5;
+ c.position.set(axis?(Math.round((Math.random()*city*2-city))*block+ (Math.random()>.5?8:-8)):((Math.random()*city*2-city)*block),.9,axis?((Math.random()*city*2-city)*block):Math.round((Math.random()*city*2-city))*block+(Math.random()>.5?8:-8));
+ c.rotation.x=Math.PI/2;scene.add(c);coins.push(c);
+}
+let keys={},speed=0,coinsGot=0,night=false,crash=false;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='n')toggleNight();if(e.key.toLowerCase()==='g')document.getElementById('garage').style.display='block';if(e.key.toLowerCase()==='r')reset()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('.touchbtn').forEach(b=>{b.onpointerdown=()=>keys[b.dataset.k]=true;b.onpointerup=()=>keys[b.dataset.k]=false;b.onpointerleave=()=>keys[b.dataset.k]=false});
+
+function toggleNight(){
+ night=!night; document.getElementById('time').textContent=night?'NIGHT':'DAY';
+ scene.background=new THREE.Color(night?0x050816:0x8ea5bb);
+ hemi.intensity=night?.35:1.25; sun.intensity=night?.35:2.1;
+ scene.fog.color.setHex(night?0x050816:0x8ea5bb); scene.fog.density=night?.018:.012;
+}
+function closeGarage(){document.getElementById('garage').style.display='none'}
+function reset(){bike.position.set(0,.05,0);bike.rotation.y=0;speed=0;crash=false}
+
+const clock=new THREE.Clock();
+function loop(){
+ requestAnimationFrame(loop); const dt=Math.min(clock.getDelta(),.04);
+ if(!crash){
+  if(keys.w||keys.arrowup)speed+=75*dt; else speed-=22*dt;
+  if(keys.s||keys.arrowdown)speed-=100*dt;
+  speed=Math.max(0,Math.min(215,speed));
+  const steer=(keys.a||keys.arrowleft?-1:0)+(keys.d||keys.arrowright?1:0);
+  bike.rotation.y-=steer*dt*(.8+speed/120);
+  const forward=new THREE.Vector3(0,0,-1).applyQuaternion(bike.quaternion);
+  bike.position.addScaledVector(forward,speed/3.6*dt);
+  // city bounds
+  bike.position.x=Math.max(-city*block-30,Math.min(city*block+30,bike.position.x));
+  bike.position.z=Math.max(-city*block-30,Math.min(city*block+30,bike.position.z));
+  for(const t of traffic){
+   t.position.z+=t.userData.dir*t.userData.speed*dt;
+   if(t.position.z>city*block+40)t.position.z=-city*block-40;
+   if(t.position.z<-city*block-40)t.position.z=city*block+40;
+   if(bike.position.distanceTo(t.position)<2.7){crash=true;speed=0;bike.rotation.z=.7;bike.position.y=.35}
+  }
+  for(const c of coins){if(c.visible){c.rotation.z+=dt*5;if(bike.position.distanceTo(c.position)<2.2){c.visible=false;coinsGot++}}}
+ }
+ document.getElementById('speed').textContent=Math.round(speed)+' km/h';
+ document.getElementById('coins').textContent=coinsGot;
+ // follow camera
+ const camOffset=new THREE.Vector3(0,5.2,10).applyQuaternion(bike.quaternion);
+ const target=bike.position.clone().add(camOffset);
+ camera.position.lerp(target,1-Math.pow(.001,dt));
+ const look=bike.position.clone().add(new THREE.Vector3(0,1,0));
+ camera.lookAt(look);
+ renderer.render(scene,camera);
+}
+scene.background=new THREE.Color(0x8ea5bb);loop();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
